@@ -10,11 +10,13 @@
  * laptop while the merge is unfinished (unfinished-merges.ts). Each copy keeps the question's own why and answer options.
  */
 import type { NewQuestion, Store } from '../../../main/store/store';
-import type { Question, QuestionCode, Ticket, TicketId } from '../../../main/store/types';
+import type { Login, Question, QuestionCode, Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { checkedTicket, mergeTicket, type CloseOutcome } from '../map/map-data';
 import { chosenClosedWords, mergedClosedWords, notMergedWords } from './merge-words';
+import { closeRefusedFor } from './more-menu';
 import { matchesSearch } from './ticket-groups';
+import { sameLogin } from './tickets-data';
 import { reopenOnce } from './way-back';
 
 /** One merge, as the page remembers it until the visit ends. Filled in as its writes go through. */
@@ -87,6 +89,34 @@ export class MergeNotPossible extends StoreError {
   }
 }
 
+/**
+ * A merge refused because another member holds the merged ticket now: taken over on another laptop after the page read
+ * it (issue #559). Nothing is closed and the copies made so far stay, so "Merge the tickets" finishes it once the
+ * ticket is taken over. `ticket` is the merged ticket as read then; the words are the "⋯" menu's for it, by login.
+ */
+export class MergeHeldByOther extends StoreError {
+  readonly ticket: Ticket;
+
+  constructor(ticket: Ticket) {
+    super('conflict', closeRefusedFor(ticket.assignee ?? '', questionsOf(ticket).some(({ answered }) => answered)));
+    this.name = 'MergeHeldByOther';
+    this.ticket = ticket;
+  }
+}
+
+/**
+ * Refuses with `MergeHeldByOther` a merged ticket somebody other than the signed-in member holds. Who is signed in is
+ * asked once, and only for a ticket somebody holds.
+ */
+function holderCheck(store: Store): (ticket: Ticket) => Promise<void> {
+  let me: Promise<Login> | null = null;
+  return async (ticket) => {
+    if (ticket.assignee === null) return;
+    me ??= store.signedInLogin();
+    if (!sameLogin(ticket.assignee, await me)) throw new MergeHeldByOther(ticket);
+  };
+}
+
 /** Removes the copies still to answer from the chosen ticket; returns the words of those answered meanwhile, which stay. */
 async function takeBackCopies(store: Store, merge: Merge, target: Ticket): Promise<string[]> {
   const copies = questionsOf(target).filter(({ code }) => merge.copied.has(code));
@@ -103,7 +133,8 @@ function whyNot(ticket: Ticket, target: Ticket): string | null {
 /**
  * "Merge the tickets": each open question copied unless the chosen ticket already has it, then the close as a
  * duplicate. Refused with `MergeNotPossible` before any copy when either ticket was closed meanwhile (the merged one other
- * than as this duplicate); copies an earlier press made are then taken back.
+ * than as this duplicate); copies an earlier press made are then taken back. Refused with `MergeHeldByOther` when
+ * another member holds the merged ticket, before any copy and again just before the close, keeping every copy.
  */
 export async function mergeInto(store: Store, merge: Merge): Promise<CloseOutcome> {
   const [ticket, target] = await Promise.all([readTicket(store, merge.ticket), readTicket(store, merge.into)]);
@@ -115,8 +146,11 @@ export async function mergeInto(store: Store, merge: Merge): Promise<CloseOutcom
     const keptAnswered = await takeBackCopies(store, merge, target);
     throw new MergeNotPossible(notMergedWords(why, merge.copied.size - keptAnswered.length, keptAnswered, target.title));
   }
+  const refuseHeldByOther = holderCheck(store);
+  await refuseHeldByOther(ticket);
   let questions = questionsOf(target);
   merge.before ??= new Set(questions.map(({ code }) => code));
+  let copiedNow = false;
   for (const question of questionsOf(ticket).filter(isOpenQuestion)) {
     const there = alreadyThere(questions, question.text, merge.before);
     if (there !== undefined) {
@@ -128,7 +162,10 @@ export async function mergeInto(store: Store, merge: Merge): Promise<CloseOutcom
     const added = questions.find(({ code, text }) => !known.has(code) && wordsOf(text) === wordsOf(question.text));
     if (added === undefined) unreadable(`the question added to ticket ${merge.into.number}`);
     merge.copied.add(added.code);
+    copiedNow = true;
   }
+  // The copies took a while: another laptop may have taken the ticket over meanwhile, so it is read again first.
+  if (copiedNow) await refuseHeldByOther(await readTicket(store, merge.ticket));
   return mergeTicket(store, merge.ticket, merge.into.number);
 }
 

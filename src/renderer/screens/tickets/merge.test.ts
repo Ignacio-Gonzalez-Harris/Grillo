@@ -4,7 +4,7 @@ import type { NewTicket, Store } from '../../../main/store/store';
 import type { Ticket, TicketId } from '../../../main/store/types';
 import { StoreError } from '../../../shared/store';
 import { readMapView } from '../map/map-data';
-import { MergeNotPossible, mergeCandidates, mergeInto, newMerge, undoMerge } from './merge';
+import { MergeHeldByOther, MergeNotPossible, mergeCandidates, mergeInto, newMerge, undoMerge } from './merge';
 import { groupTickets } from './ticket-groups';
 
 // Made-up projects, members, tickets and answers only.
@@ -241,6 +241,68 @@ describe('a merge that can no longer be done, because another laptop closed a ti
       '“Sample ticket 1” was closed meanwhile, so it was not merged. “Sample question A.” was answered meanwhile and stays on “Sample ticket 2”.',
     );
     expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`, `Q${two.number}.2 Sample question A. (answered)`]);
+  });
+});
+
+describe('a merge of a ticket another member holds now, taken over on another laptop (issue #559)', () => {
+  const BEN = 'ben-example';
+  /** Ben is added, then another laptop gives him the merged ticket: released, then sent, as an answered ticket cannot be reassigned. */
+  async function givenToBen(store: MemoryStore, id: TicketId): Promise<void> {
+    await store.addMember(id.project, { login: BEN, role: 'product', domains: [] });
+    await store.releaseTicket(id);
+    await store.sendTicket(id, BEN);
+  }
+  const writes = (store: MemoryStore) => (['addQuestion', 'removeQuestion', 'mergeTicket'] as const).map((name) => vi.spyOn(store, name));
+
+  it("refused before any write, in the words of the menu for Ben's ticket: nothing copied, nothing closed, nothing taken back", async () => {
+    const { store, one, two, merge } = await setup();
+    await givenToBen(store, one);
+    const spies = writes(store);
+
+    const refusal = await mergeInto(store, merge).catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(MergeHeldByOther);
+    expect(refusal).toMatchObject({ kind: 'conflict', message: 'ben-example has this ticket and it already has an answer, so it stays as it is.' });
+    expect((refusal as MergeHeldByOther).ticket).toMatchObject({ id: one, assignee: BEN, state: 'open' });
+    expect(spies.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
+    expect(merge.copied.size).toBe(0);
+    expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`]);
+    expect(await shape(store, one)).toMatchObject({ state: 'open', assignee: BEN });
+  });
+
+  it('taken over while the copies were written: re-read just before the close, nothing is closed and the copies stay the merge’s own; taken back, it finishes with none twice', async () => {
+    const { store, one, two, merge } = await setup();
+    const add = store.addQuestion.bind(store);
+    vi.spyOn(store, 'addQuestion').mockImplementationOnce(async (...args) => {
+      const ticket = await add(...args);
+      await givenToBen(store, one);
+      return ticket;
+    });
+
+    await expect(mergeInto(store, merge)).rejects.toBeInstanceOf(MergeHeldByOther);
+
+    expect(await shape(store, one)).toMatchObject({ state: 'open', assignee: BEN, duplicateOf: null });
+    expect(await decisionTexts(store, one)).toEqual([]);
+    expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`, `Q${two.number}.2 Sample question A.`, `Q${two.number}.3 Sample question C.`]);
+    expect([...merge.copied]).toEqual([`Q${two.number}.2`, `Q${two.number}.3`]);
+
+    vi.restoreAllMocks();
+    await store.releaseTicket(one);
+    await store.claimTicket(one);
+    expect(await mergeInto(store, merge)).toEqual({ mapDone: false });
+    expect((await shape(store, two)).questions).toEqual([`Q${two.number}.1 Sample question D.`, `Q${two.number}.2 Sample question A.`, `Q${two.number}.3 Sample question C.`]);
+    expect(await shape(store, one)).toMatchObject({ state: 'closed', duplicateOf: two.number });
+  });
+
+  it('a ticket nobody holds merges as before, and the signed-in login is asked only for a ticket somebody holds', async () => {
+    const { store, one, two, merge } = await setup();
+    await store.releaseTicket(one);
+    const whoAmI = vi.spyOn(store, 'signedInLogin');
+
+    expect(await mergeInto(store, merge)).toEqual({ mapDone: false });
+
+    expect(whoAmI).not.toHaveBeenCalled();
+    expect(await shape(store, one)).toMatchObject({ state: 'closed', assignee: null, duplicateOf: two.number });
   });
 });
 

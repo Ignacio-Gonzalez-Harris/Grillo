@@ -1,0 +1,1 @@
+A merge that stopped halfway can no longer close a ticket a colleague now holds: its "Merge the tickets" is greyed with the menu's reason until the ticket is taken over, and the merge re-checks who holds it just before the close.

@@ -2026,6 +2026,100 @@ describe('the tickets screen: a way back for every ticket action', () => {
       });
     });
 
+    describe('a merge refused halfway, then the merged ticket taken over by another member (issue #559)', () => {
+      const HAS_ANSWER = 'ben-example has this ticket and it already has an answer, so it stays as it is.';
+      const TAKE_OVER_FIRST = 'ben-example has this ticket: take it over first to merge it or leave it out.';
+      const UNFINISHED = '“Merge the tickets” did not finish. Press it again to finish it.';
+      const keptMergesOf = (grillo: GrilloApi) => grillo.invoke('settings:get', { key: 'unfinishedMerges', defaultValue: null });
+      const noteLines = (content: HTMLElement) => texts(unfinishedOf(content)?.querySelectorAll('p') ?? []);
+      const noteButton = (content: HTMLElement) => buttonNamed(unfinishedOf(content) as HTMLElement, 'Merge the tickets');
+
+      /** The merge into the Free ticket copies "Sample question A.", then is refused at the next copy. */
+      async function refusedHalfway(context: Awaited<ReturnType<typeof mergeSetup>>): Promise<void> {
+        const add = context.store.addQuestion.bind(context.store);
+        vi.spyOn(context.store, 'addQuestion').mockImplementationOnce(add).mockRejectedValueOnce(refused());
+        await mergeFromMenu(context.content(), INTO);
+        await vi.waitFor(() => expect(unfinishedOf(context.content())).not.toBeNull());
+        vi.restoreAllMocks();
+      }
+      /** Another laptop gives the ticket to Ben: an answered ticket is given back first, as only an unanswered one is reassigned. */
+      async function benHasIt(store: MemoryStore, id: Ticket['id']): Promise<void> {
+        await store.releaseTicket(id);
+        await store.sendTicket(id, 'ben-example');
+      }
+
+      it("Ben takes it over between the page's last read and the press: nothing is closed, the copy stays, and the note greys the button with the menu's words, also after a new visit", async () => {
+        const context = await mergeSetup();
+        const { store, project, grillo, content, open, ticket, into } = context;
+        await refusedHalfway(context);
+        const kept = { [project]: { [String(ticket.id.number)]: { into: into.id.number, before: [`Q${into.id.number}.1`], copied: [`Q${into.id.number}.2`] } } };
+        await benHasIt(store, ticket.id);
+
+        await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+
+        await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With ben-example']));
+        expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ben-example', duplicateOf: null });
+        expect(await store.listDecisions(ticket.id)).toEqual([]);
+        expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.']);
+        expect(await keptMergesOf(grillo)).toEqual(kept);
+        expect(noteLines(content())).toEqual([UNFINISHED, HAS_ANSWER]);
+        expect(noteButton(content())?.disabled).toBe(true);
+        // The same words as the menu's for Ben's ticket, and no second refusal under the buttons.
+        await click(detailCard(content()), '⋯');
+        expect(menuItems(content()).find(({ label }) => label === 'Leave out of scope…')?.line).toBe(HAS_ANSWER);
+        await click(detailCard(content()), '⋯');
+        expect(refusalOf(content())).toBe('');
+
+        // Greyed, a press writes nothing.
+        const writes = (['addQuestion', 'mergeTicket', 'removeQuestion'] as const).map((name) => vi.spyOn(store, name));
+        noteButton(content())?.click();
+        await settle();
+        expect(writes.map((spy) => spy.mock.calls.length)).toEqual([0, 0, 0]);
+
+        await open({ project, ticket: String(ticket.id.number) });
+
+        expect(heading(content())).toEqual([TICKET, 'With ben-example']);
+        expect(noteLines(content())).toEqual([UNFINISHED, HAS_ANSWER]);
+        expect(noteButton(content())?.disabled).toBe(true);
+      });
+
+      it('once the member takes the unanswered ticket over, the note finishes the merge with no question copied twice', async () => {
+        const context = await mergeSetup();
+        const { store, project, content, open, ticket, into } = context;
+        const [answer] = await store.listAnswers(ticket.id);
+        await store.deleteAnswer(ticket.id, answer.id);
+        await open({ project, ticket: String(ticket.id.number) });
+        await refusedHalfway(context);
+        await store.reassignTicket(ticket.id, 'ben-example');
+        await open({ project, ticket: String(ticket.id.number) });
+        expect(noteLines(content())).toEqual([UNFINISHED, TAKE_OVER_FIRST]);
+        expect(noteButton(content())?.disabled).toBe(true);
+
+        await click(detailCard(content()), 'Take it over…');
+        await click(document.querySelector('.modal') as HTMLElement, 'Take it over');
+        await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With you']));
+        expect(noteLines(content())).toEqual([UNFINISHED]);
+        await click(unfinishedOf(content()) as HTMLElement, 'Merge the tickets');
+
+        await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, `Merged into ${INTO}`]));
+        expect(await questionsOn(store, into.id)).toEqual(['Sample question D.', 'Sample question A.', 'Sample question B.', 'Sample question C.']);
+        expect(unfinishedOf(content())).toBeNull();
+      });
+
+      it('a merge from the menu of a ticket Ben took over after the page read it: nothing is copied or closed, and the note greys the button with why', async () => {
+        const { store, content, ticket, into } = await mergeSetup();
+        await benHasIt(store, ticket.id);
+
+        await mergeFromMenu(content(), INTO);
+
+        await vi.waitFor(() => expect(heading(content())).toEqual([TICKET, 'With ben-example']));
+        expect(await questionsOn(store, into.id)).toEqual(['Sample question D.']);
+        expect(await store.getTicket(ticket.id)).toMatchObject({ state: 'open', assignee: 'ben-example' });
+        expect(noteLines(content())).toEqual([UNFINISHED, HAS_ANSWER]);
+        expect(noteButton(content())?.disabled).toBe(true);
+      });
+    });
+
     it('an unfinished merge survives an answer removed in between: its note and the greyed menu item stay, and finished, its undo restores the chosen ticket', async () => {
       const { store, content, ticket, into } = await mergeSetup();
       const add = store.addQuestion.bind(store);
