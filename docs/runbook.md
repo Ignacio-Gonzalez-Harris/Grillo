@@ -1044,7 +1044,14 @@ says the interview agent has not built the map.
     button, and **Merge with another ticket…** stays greyed with the same reason until that merge is finished: it
     cannot be merged anywhere else first. The button copies nothing twice, and its **Undo the merge** takes back every
     copy, the ones from the first try too. When the picked ticket is no longer in the list, the strip names it
-    "ticket <number>". A kept merge Grillo cannot read, or one of a ticket closed since, shows nothing. Once a
+    "ticket <number>". While a colleague has the merged ticket (taken over on another laptop after the merge stopped),
+    the note's **Merge the tickets** is greyed, with the menu's words for their ticket under the note's first line
+    ("<name> has this ticket: take it over first to merge it or leave it out." or "<name> has this ticket and it
+    already has an answer, so it stays as it is."): take it over from them first, then the button finishes the merge.
+    A press just after a colleague took it over (before the page read it again) closes nothing and keeps every copy:
+    the card then shows them holding it, with the greyed button. A merge started from the menu in that moment is
+    refused the same way, and stays unfinished. A kept merge Grillo cannot read, or one of a ticket closed since,
+    shows nothing. Once a
     merge finishes, nothing about it is kept. A merge one of whose two tickets was closed on another laptop
     meanwhile is refused under the ticket's buttons before anything is written ("“<picked>” is no longer open, so
     “<title>” was not merged into it." or "“<title>” was closed meanwhile, so it was not merged."); a retry after a

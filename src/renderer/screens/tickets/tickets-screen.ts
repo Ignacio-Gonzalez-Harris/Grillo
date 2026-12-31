@@ -82,7 +82,7 @@ import { filtersFrom, isFiltered, NO_FILTERS, opensSettled } from './ticket-filt
 import { createFolding, focusPlace, focusSearch, keepPlace, needBadge, shownGroups, ticketList } from './ticket-list';
 import { firstTicket, groupTickets, isLeftOut, isMerged, openBlockersOf, type GroupId } from './ticket-groups';
 import { reopenAsFree, removeAnswer } from './way-back';
-import { MergeNotPossible, mergeCandidates, mergeInto, newMerge, undoMerge, type Merge } from './merge';
+import { MergeHeldByOther, MergeNotPossible, mergeCandidates, mergeInto, newMerge, undoMerge, type Merge } from './merge';
 import { forgetUnfinishedMerge, keepUnfinishedMerge, readUnfinishedMerge, readUnfinishedMerges } from './unfinished-merges';
 import { openMergeBox } from './merge-box';
 import { MERGE_LABEL, MERGE_UNFINISHED, mergedStrip, UNDO_MERGE_LABEL, undoneWords } from './merge-words';
@@ -668,7 +668,8 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    * of the visit. Until it went through, the ticket keeps it as unfinished, apart from its ways back, and the same
    * button finishes it; this laptop keeps it too, so a later visit finishes it (`unfinished-merges.ts`). One that can
    * no longer be done (a ticket closed on another laptop) took back its copies and is forgotten; its refusal says so on
-   * the card.
+   * the card. One refused because somebody else took the ticket over meanwhile (issue #559) stays unfinished, and the
+   * card shows them holding it at once, so its note greys the button with why until the ticket is taken over.
    */
   function merge(ticket: Ticket, given: PendingMerge): Promise<void> {
     const { number } = ticket.id;
@@ -686,7 +687,10 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
         } else {
           await keepUnfinishedMerge(grillo, pending.merge).catch(() => undefined);
         }
-        throw error;
+        if (!(error instanceof MergeHeldByOther)) throw error;
+        showTicket(project, error.ticket);
+        await reload(project);
+        return;
       }
       unfinishedMerges.delete(number);
       keptMerges.delete(number);
@@ -1030,15 +1034,19 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return others ? null : NO_OTHER_TICKET;
   }
 
+  /** Why somebody else's ticket can be neither merged nor left out from here, or null when it is not somebody else's. */
+  function closeRefusedOf(kind: RowKind, view: TicketsView, answered: boolean): string | null {
+    return kind.name === 'other' ? closeRefusedFor(personWords(kind.holder, view.project.members).text, answered) : null;
+  }
+
   /** The "⋯" menu: edit, subjects, the phone link, then merging and leaving out, greyed with why when they cannot be done. */
   function moreActions(ticket: Ticket, view: TicketsView, kind: RowKind, answered: boolean): HTMLElement {
     const others = mergeCandidates(view.tickets, ticket, '').length > 0;
-    const holder = kind.name === 'other' ? personWords(kind.holder, view.project.members).text : null;
     return moreMenu({
       ticket,
       busy,
       keeper,
-      closeRefused: holder === null ? null : closeRefusedFor(holder, answered),
+      closeRefused: closeRefusedOf(kind, view, answered),
       mergeRefused: mergeRefusedFor(ticket, others),
       onEdit: () => openForm(latest(ticket)),
       onChangeSubjects: () => changeOpener?.click(),
@@ -1087,7 +1095,7 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     const actions = actionsOf(ticket, view, kind, answered);
     const underRow = actions.findIndex((part) => part.classList.contains('actions')) + 1;
     const lines = lostRaceOf(ticket, view) === null && lockOf(view) === null ? actions.slice(underRow) : [];
-    return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...unfinishedMergeNote(ticket), ...lines];
+    return [...actions.slice(0, underRow), ...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...unfinishedMergeNote(ticket, closeRefusedOf(kind, view, answered)), ...lines];
   }
 
   /**
@@ -1095,12 +1103,12 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
    * line saying what it does; a merged ticket has no row (undoing a merge is not offered here).
    */
   function closedActions(ticket: Ticket, view: TicketsView): HTMLElement[] {
-    if (isMerged(ticket)) return [...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...unfinishedMergeNote(ticket)];
+    if (isMerged(ticket)) return [...refusalNote(ticket, view), ...unfinishedNote(ticket, null), ...unfinishedMergeNote(ticket, null)];
     const leftOutNow = isLeftOut(ticket, view.map);
     const label = leftOutNow ? BRING_BACK_LABEL : REOPEN_LABEL;
     const press = button(label, { disabled: busy, onClick: () => void reopen(ticket, label) });
     const lines = lockOf(view) === null ? [el('p', 'hint', [leftOutNow ? BRING_BACK_HINT : REOPEN_HINT])] : [];
-    return [el('div', 'actions', [press]), ...refusalNote(ticket, view), ...unfinishedNote(ticket, label), ...unfinishedMergeNote(ticket), ...lines];
+    return [el('div', 'actions', [press]), ...refusalNote(ticket, view), ...unfinishedNote(ticket, label), ...unfinishedMergeNote(ticket, null), ...lines];
   }
 
   /**
@@ -1114,12 +1122,16 @@ export function mountTickets(container: HTMLElement, params: ScreenParams, deps:
     return [note([el('p', '', [unfinishedWords(left.label)]), el('div', 'actions', [again])], 'warn')];
   }
 
-  /** A merge of this ticket that failed halfway: it says so, with "Merge the tickets" to finish it, whatever ran since. */
-  function unfinishedMergeNote(ticket: Ticket): HTMLElement[] {
+  /**
+   * A merge of this ticket that failed halfway: it says so, with "Merge the tickets" to finish it, whatever ran since.
+   * While somebody else has the ticket, the button is greyed with the "⋯" menu's words for it (`refused`, issue #559).
+   */
+  function unfinishedMergeNote(ticket: Ticket, refused: string | null): HTMLElement[] {
     const pending = unfinishedMergeOf(ticket);
     if (pending === undefined) return [];
-    const again = button(MERGE_LABEL, { small: true, disabled: busy, onClick: () => void merge(ticket, pending) });
-    return [note([el('p', '', [unfinishedWords(MERGE_LABEL)]), el('div', 'actions', [again])], 'warn')];
+    const again = button(MERGE_LABEL, { small: true, disabled: busy || refused !== null, onClick: () => void merge(ticket, pending) });
+    const why = refused === null ? [] : [el('p', '', [refused])];
+    return [note([el('p', '', [unfinishedWords(MERGE_LABEL)]), ...why, el('div', 'actions', [again])], 'warn')];
   }
 
   /** The words of the last refusal on this ticket when it lost a race, or null. */
