@@ -1,0 +1,37 @@
+{
+  "run_id": "Grillo-20261231-031752-3b95",
+  "issue": 540,
+  "title": "Chat view: only interview and meeting agents show \"Heard so far\" and \"Record this answer\"; any other agent keeps its message box",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T03:17:52Z",
+  "finished_at": "2026-12-31T03:34:56Z",
+  "outcome": "merged",
+  "pr": 551,
+  "summary": "In the chat view only interview and meeting agents show 'Heard so far' and 'Record this answer'; any other agent that hears the meeting keeps its message box and sends what was heard with the next message.",
+  "agents": [
+    {
+      "name": "dev-540",
+      "model": "opus",
+      "tokens_total": 178329,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-540-r1",
+      "model": "opus",
+      "tokens_total": 136406,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round, app trial on the made-up store",
+    "review": "r1 approved with no findings"
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

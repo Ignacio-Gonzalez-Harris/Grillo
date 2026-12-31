@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261231-031752-3b95",
+  "issue": 540,
+  "title": "Chat view: only interview and meeting agents show \"Heard so far\" and \"Record this answer\"; any other agent keeps its message box",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 551,
+  "merged_at": "2026-12-31T03:34:48Z",
+  "merge_commit": "e021da0cdd00ce3a92e4e809355a770fd204cc30",
+  "seam": "src/renderer/screens/chat-view/",
+  "story": "In the chat view, only an interview agent (including the Meeting page's own agents) shows \"Heard so far for this question\" with \"Record this answer\" while it hears a recorded meeting. Any other chat agent (research, prototype, task, support, generic or filing) keeps its message box, Ctrl+Enter records nothing there, and what it heard goes in front of the member's next message. Before this, every chat agent that heard the meeting got the heard area and could send a record: line only interview agents understand. The prototype's generic-agent switch hint and the chat view's CH-08 note now say the same.",
+  "checks": [
+    {
+      "key": "chat-view/non-interview-agent-keeps-box",
+      "criterion": "A non-interview chat agent that hears a recorded, consented meeting keeps its message box, shows no \"Heard so far\" or \"Record this answer\", and Ctrl+Enter sends nothing.",
+      "steps": "Start Grillo with GRILLO_AGENT_RUNTIME=chat on the made-up store. Open a made-up project, press \"+ Add material\", paste a made-up email, fill who and how it arrived, press \"Give it to the agent\". Go to Meeting, start a meeting, agree to recording and press \"Start recording and begin\". Open the filing agent's tab, turn on \"Hears the meeting\" and speak a few sentences. Click the chat's \"⋯\" button, press Escape, then press Ctrl+Enter.",
+      "expected": "The switch's hint reads \"While recording is on, what is said is kept and sent with your next message.\" The message box stays. No \"Heard so far for this question\", \"Record this answer\" or \"Or type the answer\" shows. Ctrl+Enter adds nothing to the conversation."
+    },
+    {
+      "key": "chat-view/non-interview-agent-sends-heard",
+      "criterion": "That agent's Send carries the held lines, with \"Heard in the meeting:\" in front.",
+      "steps": "In the same filing agent tab, after some speech was heard, type \"Sample question?\" in the message box and click Send.",
+      "expected": "One message appears from You: \"Heard in the meeting:\", the heard lines, a blank line, then \"Sample question?\"."
+    },
+    {
+      "key": "chat-view/interview-agent-heard-area",
+      "criterion": "An interview agent still shows \"Heard so far for this question\" with \"Record this answer\" in place of the message box.",
+      "steps": "During the same recorded meeting, open the \"Interview · Live session\" agent tab.",
+      "expected": "\"Heard so far for this question\" lists the heard lines, with \"Or type the answer\" and \"Record this answer\". The message box is hidden."
+    }
+  ],
+  "no_qa_reason": null
+}
