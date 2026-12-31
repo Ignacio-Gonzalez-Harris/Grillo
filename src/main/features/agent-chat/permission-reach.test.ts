@@ -28,6 +28,21 @@ const PROJECT: ProjectContext = { folder: FOLDER, paths: lexical(path.posix) };
 const WINDOWS_FOLDER = 'C:\\made-up\\demo-project';
 const WINDOWS_PROJECT: ProjectContext = { folder: WINDOWS_FOLDER, paths: lexical(path.win32) };
 
+/**
+ * The environment for real git in a test: no setting or variable of the computer running it (a template that puts
+ * hooks into every new repository, a hooks folder of its own) reaches the made-up repositories.
+ */
+function gitEnvironmentIn(base: string): NodeJS.ProcessEnv {
+  const noSettings = path.join(base, 'no-settings.gitconfig');
+  writeFileSync(noSettings, '');
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
+    GIT_CONFIG_GLOBAL: noSettings,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+  };
+}
+
 const command = (text: string, project = PROJECT) => sortPermission('Bash', { command: text }, project);
 const edit = (filePath: unknown, project = PROJECT) => sortPermission('Write', { file_path: filePath, content: 'Blue\n' }, project);
 const read = (filePath: unknown, project = PROJECT) => sortPermission('Read', { file_path: filePath }, project);
@@ -1303,8 +1318,9 @@ describe('git steps that can start the project’s hooks', () => {
     const folder = path.join(base, 'demo-project');
     mkdirSync(path.join(folder, 'notes'), { recursive: true });
     writeFileSync(path.join(folder, 'notes', 'booking.md'), 'made up\n');
+    const env = gitEnvironmentIn(base);
     const git = (...args: string[]): void => {
-      execFileSync('git', ['-C', folder, ...args], { stdio: 'ignore' });
+      execFileSync('git', ['-C', folder, ...args], { env, stdio: 'ignore' });
     };
     git('init', '-q');
     return { folder, here: { folder }, git };
@@ -1607,15 +1623,9 @@ describe('the hooks each git step of the table can start', () => {
       project = path.join(base, 'demo-project');
       remote = path.join(base, 'remote.git');
       log = path.join(base, 'hooks-started.log');
-      const noSettings = path.join(base, 'no-settings.gitconfig');
-      writeFileSync(noSettings, '');
       const someone = { name: 'Made Up', email: 'made-up@example.invalid' };
       env = {
-        // No git setting of the computer running the test (a hooks folder of its own, say) reaches the repositories.
-        ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_'))),
-        GIT_CONFIG_GLOBAL: noSettings,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_TERMINAL_PROMPT: '0',
+        ...gitEnvironmentIn(base),
         GIT_AUTHOR_NAME: someone.name,
         GIT_AUTHOR_EMAIL: someone.email,
         GIT_COMMITTER_NAME: someone.name,
