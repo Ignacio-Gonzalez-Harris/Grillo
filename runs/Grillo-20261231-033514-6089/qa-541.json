@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-033514-6089",
+  "issue": 541,
+  "title": "Meeting page: the summary of a meeting that ended empty takes no number and no longer points to a missing Earlier meetings row",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 552,
+  "merged_at": "2026-12-31T04:03:15Z",
+  "merge_commit": "68a0b64b09f5ef13680e037f44eec1c8884628b9",
+  "seam": "src/renderer/screens/meeting/end/",
+  "story": "When I begin a meeting without recording and end it straight away, the 'Meeting ended' page no longer calls it 'Meeting 4' or says its transcript is under that name in Earlier meetings. It is titled by its day alone ('Meeting · 30 Dec'), the bar says 'Meeting ended at …', and in place of the transcript line it says nothing was recorded or answered so it is not kept in Earlier meetings, with no 'Open the transcript' button. The next meeting I start takes the number the earlier meetings give it, so two meetings never share a name. Meetings where something was recorded or answered, or whose end could not be saved, still show their number, the transcript line and 'Open the transcript'.",
+  "checks": [
+    {
+      "key": "meeting-end/empty-meeting-summary",
+      "criterion": "A meeting begun without recording and ended with nothing done shows 'Meeting ended' titled without a number, says it is not kept in Earlier meetings, and has no 'Open the transcript'.",
+      "steps": "1. Start Grillo on the made-up store and open a made-up project with a few tickets. 2. Open Meeting and press 'Start a meeting'. 3. Go through the four steps: 'Continue to Sound', 'Continue to Read aloud', tick 'Everyone here agreed', 'Continue to Start'. 4. Press 'Begin without recording (typed answers only)'. 5. At once press 'End meeting' on the bar, then 'End meeting' in the box.",
+      "expected": "The page title is 'Meeting · <today's day and month>' with no number; the bar reads 'Not recording · Meeting ended at <time>'; Tickets finished, Questions answered and Skipped read 0; the card says 'Nothing was recorded or answered in this meeting, so it is not kept in Earlier meetings.'; its only buttons are 'See the tickets' and 'Go to Home'; no line says the transcript is saved under a name in Earlier meetings."
+    },
+    {
+      "key": "meeting-end/next-meeting-after-empty",
+      "criterion": "The next meeting begun after an empty one is named with the number the earlier meetings give it, and no two meetings shown share a name.",
+      "steps": "1. Do the check 'meeting-end/empty-meeting-summary' in a project with no earlier meetings. 2. Press 'See the tickets', then open Meeting again. 3. Read Earlier meetings. 4. Press 'Start a meeting', go through the four steps and press 'Begin without recording (typed answers only)'.",
+      "expected": "Earlier meetings says 'None yet…' (the empty meeting is not listed); the new meeting's title is 'Meeting 1 · <day>', which differs from the empty meeting's 'Meeting · <day>'."
+    }
+  ],
+  "no_qa_reason": null
+}

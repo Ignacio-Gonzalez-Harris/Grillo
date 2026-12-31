@@ -1,0 +1,43 @@
+{
+  "run_id": "Grillo-20261231-033514-6089",
+  "issue": 541,
+  "title": "Meeting page: the summary of a meeting that ended empty takes no number and no longer points to a missing Earlier meetings row",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T03:35:14Z",
+  "finished_at": "2026-12-31T04:03:23Z",
+  "outcome": "merged",
+  "pr": 552,
+  "summary": "A meeting that ended empty is titled by its day alone, says it is not kept in Earlier meetings, has no Open the transcript, and takes no number; a meeting whose end could not be saved keeps its number.",
+  "agents": [
+    {
+      "name": "dev-541",
+      "model": "opus",
+      "tokens_total": 373201,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-541-r1",
+      "model": "opus",
+      "tokens_total": 139979,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-541-r2",
+      "model": "opus",
+      "tokens_total": 114220,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round plus one fix-now round, app trial on the made-up store",
+    "review": "r1 approved with two fixes (run-book wording, failed end write), r2 approved"
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}
