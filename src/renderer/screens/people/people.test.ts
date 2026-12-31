@@ -335,7 +335,7 @@ describe('inviting a teammate', () => {
 
     await vi.waitFor(() => expect(invite(root).querySelector('.note[role="status"]')).not.toBeNull());
     expect([...invite(root).querySelectorAll('.note p')].map(textOf)).toEqual([
-      'Raj Example is invited. An email from GitHub is on its way, and the invitation shows when they open Grillo.',
+      'Raj Example is invited. They find it on their Projects page in Grillo: as an invitation, or with Find my projects.',
       'You are already in this project.',
       'Ben Example is already in this project.',
     ]);
@@ -349,6 +349,22 @@ describe('inviting a teammate', () => {
     expect((await store.listMembers(id)).map(({ login }) => login)).toEqual(['ada-example', 'raj-p']);
     // Nothing says how long an invitation lasts.
     expect(textOf(root.querySelector('.people-page'))).not.toMatch(/expire|lasts|valid for|\bdays\b(?! ago)/i);
+  });
+
+  it.each([
+    ['one person', 'raj-p', 'Raj Example is invited.'],
+    ['two people', 'raj-p, mei-t', 'Raj Example and Mei Example are invited.'],
+  ])('tells where %s find the project, and promises no email GitHub may never send', async (_who, names, lead) => {
+    const { root, open } = await openWindow();
+    await open();
+
+    send(root, names);
+
+    await vi.waitFor(() => expect(invite(root).querySelector('.note[role="status"]')).not.toBeNull());
+    expect(textOf(invite(root).querySelector('.note p'))).toBe(
+      `${lead} They find it on their Projects page in Grillo: as an invitation, or with Find my projects.`,
+    );
+    expect(textOf(invite(root))).not.toMatch(/e-?mail/i);
   });
 
   it('invites nobody when a name is unknown, and ties the reason to the field until it is typed in again', async () => {
