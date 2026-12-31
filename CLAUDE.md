@@ -60,6 +60,9 @@ permissions, the do-not-build list, the demo as the acceptance bar, the build de
 - **Stored formats stay readable by released Grillo.** A new stored fact is never a header line (`docs/store-layout.md`); a store-format story starts with a test that feeds the new format to the released reader.
 - **Async screen state has one owner.** Before building, name the controller that owns each running thing (a meeting, an agent's role, a start under way) and list every way out and every change between a check and its write (another control, another laptop, a slow or failed answer); test each.
 - **Claude Code's terminal.** Code that reads or types into it is decided against captured real screens, trusts what Grillo typed over screen guesses, sends every key through one recording function, and checks for a numbered menu before typing and just before Enter.
+- **A shell-wide layout rule lists what sits in it.** Before changing an overflow, position or scroll rule of the window or shell, list every page and pop-over inside that box and try each one in the app.
+- **A changed record is checked against every reader.** When a story changes what a stored line or field means, or stops writing it, search every reader (store docs, screens, skills, tests) for the old meaning, not only the parser.
+- **Code that deletes what it did not create** first answers, with a test each: which processes share this folder, can any part of the path be a link, and what does a reader see between each write step.
 - Branch protection is unavailable on this plan, so nothing enforces these but you. That is the deal.
 
 ## 5 · Build and test commands
