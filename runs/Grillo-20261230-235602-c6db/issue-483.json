@@ -1,0 +1,38 @@
+{
+  "run_id": "Grillo-20261230-235602-c6db",
+  "issue": 483,
+  "title": "Map on a teammate's laptop while the first tickets are written elsewhere: no second ticket-writing agent",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-30T23:56:02Z",
+  "finished_at": "2026-12-31T00:15:50Z",
+  "outcome": "merged",
+  "pr": 532,
+  "summary": "On a teammate's laptop, before the first tickets exist, the Map now says the first tickets are being written on the creator's laptop and asks before starting a second ticket-writing agent; the creator's laptop keeps the error card and its one-press Try again.",
+  "agents": [
+    {
+      "name": "dev-483",
+      "model": "opus",
+      "tokens_total": 195404,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-483-r1",
+      "model": "opus",
+      "tokens_total": 115283,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "dev_seconds": 788,
+    "review_seconds": 344,
+    "ci_seconds": 0
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

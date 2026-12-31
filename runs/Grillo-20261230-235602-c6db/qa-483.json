@@ -1,0 +1,32 @@
+{
+  "run_id": "Grillo-20261230-235602-c6db",
+  "issue": 483,
+  "title": "Map on a teammate's laptop while the first tickets are written elsewhere: no second ticket-writing agent",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 532,
+  "merged_at": "2026-12-31T00:15:43Z",
+  "merge_commit": "dc588f55ccb89554b5bccf118e9d3d970b5e0334",
+  "seam": "src/renderer/screens/map/",
+  "story": "On a teammate's laptop, before the first tickets exist, the Map used to show the error card 'Grillo could not finish the first tickets.' with a one-press Try again, which could start a second ticket-writing agent. It now shows a card saying the first tickets are being written on the creator's laptop, naming the creator, and its Try again first opens a box that asks. Only 'Start it here' starts the agent. The creator's own laptop keeps the error card and its one-press Try again.",
+  "checks": [
+    {
+      "key": "map/teammate-first-tickets-card",
+      "criterion": "On a teammate's laptop with no ticket yet, the Map shows a card saying the first tickets are written on the creator's laptop, with the creator's name from the members file.",
+      "steps": "Start Grillo on the made-up store (GRILLO_STORE=memory) with a throwaway profile. Press Open Grillo. On Projects, press Join project on the invitation to Kick-off notes from Ben Example. Press Look at the whole map.",
+      "expected": "A card headed \"The first tickets are being written on the creator's laptop\". It says Ben Example created the project and Grillo cannot see that agent from here. It has one Try again button that is not the main (green) button. No 'Grillo could not finish the first tickets.' error card shows."
+    },
+    {
+      "key": "map/teammate-try-again-asks-first",
+      "criterion": "On a teammate's laptop, Try again starts no agent until the box that asks first is confirmed.",
+      "steps": "From the teammate card above, press Try again. Read the box, then press Cancel. Press Try again again and press Start it here.",
+      "expected": "The box is titled 'Start writing the first tickets on this laptop?', warns that two agents would write the first tickets at once, and puts focus on Cancel. Cancel closes it and the agents row still says none running. After Start it here, the card shows why the start did not work (this made-up project has no idea source), or the agent at work when the project has one; nothing starts before the box is confirmed."
+    },
+    {
+      "key": "map/building-failed-try-again",
+      "criterion": "On the creator's laptop the error card and Try again stay as before.",
+      "steps": "On the made-up store, open a project you created yourself before any ticket exists and with no agent writing them (for example after closing the agent that builds the tickets). Open the Map and press Try again once.",
+      "expected": "The error card 'Grillo could not finish the first tickets.' shows with a main Try again button. Pressing it opens no box and starts exactly one agent."
+    }
+  ],
+  "no_qa_reason": null
+}
