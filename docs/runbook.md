@@ -1790,7 +1790,10 @@ meeting button any more). With no meeting running in the project the page is the
   listed here." The meeting running now is not listed: it is the running meeting's own page, named by its place
   among them ("Meeting 3 · 24 Oct"). A meeting that ended with nothing recorded and nothing answered, skipped,
   finished or left open (what **Not now** or **← Meeting** in the get-ready steps leaves) is not listed and takes no
-  number: the next meeting is numbered as if it never happened.
+  number: the next meeting is numbered as if it never happened. Its own "Meeting ended" card says the same: it is
+  named by its day alone ("Meeting · 30 Dec"), its bar reads "Not recording · Meeting ended at 10:42", its facts all
+  read zero, and in place of where the transcript is it says "Nothing was recorded or answered in this meeting, so it
+  is not kept in Earlier meetings.", with no Open the transcript.
 - **Leaving the page never stops a meeting.** The recording, its clock and the meeting agents live in the window's
   meeting controller, not in the page: open Tickets or any other page during a meeting and come back, and the bar's
   clock has counted on, the transcript has grown and the agents still run.

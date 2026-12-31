@@ -1,0 +1,1 @@
+A meeting that ended with nothing recorded or answered now ends on a card named by its day alone that says it is not kept, instead of pointing to an Earlier meetings row that never appears and sharing its number with the next meeting.

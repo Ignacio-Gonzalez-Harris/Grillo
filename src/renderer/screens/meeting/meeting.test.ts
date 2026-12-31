@@ -53,7 +53,7 @@ import {
 import { NO_SPEECH, NO_SPEECH_AFTER_MS, TEST_SOUND } from './live/live-meeting';
 import { ACTS_ON_PRESS, SWITCH_TO } from './tickets/what-is-left';
 import { clockText } from './live/times';
-import { ENDED_TITLE, GO_HOME, KEEP_GOING, OPEN_SUMMARY, OPEN_TRANSCRIPT, SEE_TICKETS, SEND_TO, whoNotSaved } from './end/end-words';
+import { EMPTY_NOT_LISTED, ENDED_TITLE, GO_HOME, KEEP_GOING, OPEN_SUMMARY, OPEN_TRANSCRIPT, SEE_TICKETS, SEND_TO, whoNotSaved } from './end/end-words';
 import { meetingAgentPanel } from './live/meeting-agent-panel';
 import {
   START_RECORDING as BAR_START_RECORDING,
@@ -1013,8 +1013,8 @@ describe('the meeting bar: its four looks', () => {
     expect(await grillo.invoke('agents:list', undefined)).toEqual([]);
     expect(meetingAgents.count()).toBe(0);
     expect(document.querySelector('.meeting-page .live-meeting')).toBeNull();
-    // Issue #335: the summary takes the meeting's place.
-    expect(text(document.querySelector('.meeting-page .page-title h3'))).toBe('Meeting 1 · 24 Oct');
+    // Issue #335: the summary takes the meeting's place. Nothing happened in it, so it takes no number (issue #541).
+    expect(text(document.querySelector('.meeting-page .page-title h3'))).toBe('Meeting · 24 Oct');
     expect(text(document.querySelector('.meeting-page .meeting-ended h3'))).toBe(ENDED_TITLE);
   });
 
@@ -3955,6 +3955,47 @@ describe('meeting screen: the end, its summary, the earlier meetings and Room vi
 
     expect(document.querySelector('.meeting-page')).toBeNull();
     expect(content().textContent).not.toContain(ENDED_TITLE);
+  });
+
+  it('a meeting begun without recording and ended with nothing done takes no number, says it is not kept and offers no transcript; the next one is numbered as if it never happened (issue #541)', async () => {
+    const harness = await meetingWithWork();
+    const endNow = async () => {
+      await click(buttonNamed(liveBar(), END_MEETING));
+      await click(buttonNamed(document.querySelector<HTMLElement>('.modal') as HTMLElement, END_MEETING));
+    };
+    const title = () => text(document.querySelector('.meeting-page .page-title h3'));
+    const endedBar = () => text(document.querySelector('.meeting-page .session-bar .fill > p'));
+    await endNow();
+    expect(title()).toBe('Meeting 1 · 24 Oct');
+
+    // A second meeting, begun and ended at once: nothing recorded, answered, skipped, finished or left open.
+    harness.held.splice(0);
+    harness.left.splice(0);
+    await harness.startMeeting();
+    expect(title()).toBe('Meeting 2 · 24 Oct');
+    await endNow();
+
+    expect(text(endedCard().querySelector('h3'))).toBe(ENDED_TITLE);
+    expect(title()).toBe('Meeting · 24 Oct');
+    expect(endedBar()).toMatch(/^Not recording · Meeting ended at \d\d:\d\d$/);
+    expect(text(endedCard())).toContain(EMPTY_NOT_LISTED);
+    expect(buttonNamed(endedCard(), OPEN_TRANSCRIPT)).toBeUndefined();
+    expect(text(endedCard())).not.toContain('The transcript is saved in the project');
+    // The facts stay, all zero.
+    expect(factsShown(endedCard()).slice(2)).toEqual([
+      ['Tickets finished', '0'],
+      ['Questions answered', '0'],
+      ['Skipped', '0'],
+    ]);
+
+    // The next meeting takes the number the earlier meetings give it, and no two meetings shown share a name.
+    await harness.startMeeting();
+    expect(title()).toBe('Meeting 2 · 24 Oct');
+    await endNow();
+    expect(title()).toBe('Meeting · 24 Oct');
+    await click(buttonNamed(endedCard(), SEE_TICKETS));
+    await openMeetingPage();
+    expect(earlierRows().map((row) => text(row.querySelector('strong')))).toEqual(['Meeting 1 · 24 Oct 2026']);
   });
 
   it('Room view keeps only the bar, the question and what is heard; "Leave Room view" brings the rest back', async () => {

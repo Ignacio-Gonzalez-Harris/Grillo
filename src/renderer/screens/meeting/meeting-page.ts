@@ -29,12 +29,13 @@ import { createLiveMeeting, type LiveMeeting } from './live/live-meeting';
 import { SOURCE_WORDS } from './live/meeting-bar';
 import { clockText, minutesOf } from './live/times';
 import { endedCard, openSummaryPanel, openTranscriptPanel, type SummaryMeeting } from './end/end-view';
-import { earlierFacts, endedBarWords, ENDING_WORDS, meetingName, OPEN_SUMMARY, OPEN_TRANSCRIPT } from './end/end-words';
+import { earlierFacts, endedBarWords, ENDING_WORDS, meetingName, OPEN_SUMMARY, OPEN_TRANSCRIPT, unlistedMeetingName } from './end/end-words';
 import {
   BUILDING_REASON,
   checkedMeetings,
   CLOSED_REASON,
   earlierMeetings,
+  endedEmpty,
   meetingRows,
   notSorted,
   otherMeetingReason,
@@ -369,11 +370,13 @@ export function mountMeetingPage(container: HTMLElement, params: ScreenParams, d
   }
 
   function summaryOf(loaded: Loaded, meeting: Pick<GrillingSession, 'id' | 'date'>, end: SessionEnd): SummaryMeeting {
+    const empty = endedEmpty({ end });
     return {
       project: loaded.project,
       meeting,
       end,
-      name: meetingName(loaded.meetings, meeting),
+      name: empty ? unlistedMeetingName(meeting) : meetingName(loaded.meetings, meeting),
+      empty,
       tickets: loaded.view.tickets,
       members: loaded.view.project.members,
     };

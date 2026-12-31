@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { Member, SessionEnd, Ticket } from '../../../../main/store/types';
-import { earlierFacts, endText, leftOpenWords, meetingName, minutesText, REST_NOT_RECORDED, summaryFacts, whoNotSaved } from './end-words';
+import {
+  earlierFacts,
+  endedBarWords,
+  endText,
+  leftOpenWords,
+  meetingName,
+  minutesText,
+  REST_NOT_RECORDED,
+  summaryFacts,
+  unlistedMeetingName,
+  whoNotSaved,
+} from './end-words';
+import { minutesOf } from '../live/times';
 
 // Made-up meetings, tickets and people only.
 const START = '2026-10-24T09:15:00.000Z';
@@ -34,6 +46,16 @@ describe('the words of a meeting that ended', () => {
     const second = { id: '2026-10-24-091500', date: START };
     expect(meetingName([second, first], second)).toBe('Meeting 2 · 24 Oct');
     expect(meetingName([second, first], first)).toBe('Meeting 1 · 21 Oct');
+  });
+
+  it('names a meeting that ended empty by its day alone, so its bar says only that the meeting ended (issue #541)', () => {
+    const empty = { id: '2026-12-30-104200', date: '2026-12-30T10:41:00.000Z' };
+    const name = unlistedMeetingName(empty);
+    expect(name).toBe('Meeting · 30 Dec');
+    const endedAt = '2026-12-30T10:42:00.000Z';
+    expect(endedBarWords(name, end({ endedAt }))).toBe(` · Meeting ended at ${minutesOf(endedAt)}`);
+    // A meeting with anything in it keeps its number.
+    expect(meetingName([empty], empty)).toBe('Meeting 1 · 30 Dec');
   });
 
   it('says an earlier meeting in one line, and that the rest was not recorded for one stored before Grillo kept it', () => {
