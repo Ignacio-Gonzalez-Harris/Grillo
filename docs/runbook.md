@@ -1976,7 +1976,8 @@ any corrections.
     agent through the steps instead: it takes the stopped one's place and ticket as Restart the agent does, and the
     card goes. A first agent closed by a person (not stopped by itself) passes its role to the agent still running.
     While the first agent is stopped, a second ticket cannot be opened beside a running second one: Restart the agent
-    would make a third.
+    would make a third. The card and Restart the agent work the same on both runtimes, the chat runtime
+    (`GRILLO_AGENT_RUNTIME=chat`, where the stopped agent's tab keeps its chat until it is closed) included.
   - **That was the last open ticket. Grillo is writing the PRD.** (no ticket open and no fog left on the map, once the
     agent holds no ticket): a green banner with **Keep the meeting open** (puts it away for this meeting) and **End
     meeting and open the PRD** (ends the meeting, then opens the PRD page).
@@ -2000,7 +2001,8 @@ any corrections.
   transcript saved; while another runs, the meeting goes on. One whose Claude Code ends by itself leaves the meeting
   running for Restart the agent.
 - **Developers:** `npx vitest run src/renderer/screens/meeting src/main/features/session` runs the page against the
-  real session, agent runtime and in-memory store, with fake terminals, a fake transcriber and a fake microphone.
+  real session, agent runtime and in-memory store, with fake terminals (or fake chat processes, for the chat runtime),
+  a fake transcriber and a fake microphone.
 
 ### Recording source
 

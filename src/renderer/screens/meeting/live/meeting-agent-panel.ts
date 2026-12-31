@@ -1,7 +1,8 @@
 /**
  * What a meeting agent needs for as long as it runs, whichever page is open: a panel on its tab that draws nothing
  * (the meeting lives on the Meeting page; decision record for the UX redesign, section 6 · Meetings). The agent tab
- * mounts it when the agent's tab appears and takes it down when the tab goes, so it lasts exactly as long as the agent.
+ * mounts it when the agent's tab appears and takes it down when the tab goes, so it lasts exactly as long as the agent;
+ * a chat agent's tab keeps it while the stopped agent is listed, so it leaves the meeting at the stop itself.
  *
  * - Once the agent is ready and its project's meeting runs, it tells the agent the meeting, once, and then who is here,
  *   once: while the get-ready steps are open, only when the host begins the meeting.
@@ -196,16 +197,11 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
       }
 
       /**
-       * The agent's Claude Code ended by itself when it is still listed, stopped or failed (a person's stop takes it off
-       * the list). The meeting's first agent (`MeetingController.firstAgent`) is then kept as stopped for the Meeting
-       * page, with what it worked on; a second ticket's agent is only dropped. True when it stopped by itself.
+       * The agent's Claude Code ended by itself when it is still listed (`listed`), stopped or failed (a person's stop
+       * takes it off the list). The meeting's first agent (`MeetingController.firstAgent`) is then kept as stopped for
+       * the Meeting page, with what it worked on; a second ticket's agent is only dropped. True when it stopped by itself.
        */
-      function keepIfStopped(): boolean {
-        let listed: AgentInfo | undefined;
-        // The shell tells a new listener the agents as listed now.
-        shell.onAgentTabs((list: readonly AgentInfo[]) => {
-          listed = list.find((candidate) => candidate?.id === agent.id);
-        })();
+      function keepIfStopped(listed: AgentInfo | undefined): boolean {
         if (listed === undefined || isRunning(listed)) return false;
         const state = controller.state();
         if (state !== null && state.project === project && controller.firstAgent(state.id) === agent.id) {
@@ -229,12 +225,45 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
         return state !== null && controller.moments(state.id).stopped !== null;
       }
 
+      /**
+       * The agent leaves the meeting, once: its Claude Code stopped (`listed` is then its stopped record) or its tab was
+       * closed. A terminal agent's panels go when it stops; a chat agent's stay while its stopped tab is listed (its chat
+       * view shows the end itself), so the panel leaves at the stop, and the tab's later close finds nothing left to do.
+       */
+      function leave(listed: AgentInfo | undefined): void {
+        if (disposed) return;
+        disposed = true;
+        stopController();
+        stopAgents();
+        stopTabs();
+        stopOutput?.();
+        view?.dispose();
+        if (project === undefined) return;
+        const stoppedItself = keepIfStopped(listed);
+        controller.setTerminal(agent.id, undefined);
+        controller.setAtHand(agent.id, null);
+        controller.setReport(agent.id, null);
+        agents.forget(agent.id);
+        // The last meeting agent was closed: the meeting ends, its transcript file saved. One that stopped by itself
+        // leaves the meeting running, recording included, so that it can be started again.
+        if (agents.count() === 0 && !stoppedItself && !waitsForRestart()) {
+          const ending = controller.stopCapture().catch(() => undefined);
+          void ending.then(() => session.endSession()).catch(() => undefined);
+        }
+      }
+
       const stopController = controller.onChange(() => {
         void greet();
         void goBack();
       });
       const stopAgents = agents.onChange(activate);
+      // The panel mounts while its agent runs, so the list it is first told never shows it stopped.
       const stopTabs = shell.onAgentTabs((list: readonly AgentInfo[]) => {
+        const own = list.find((candidate) => candidate?.id === agent.id);
+        if (own !== undefined && !isRunning(own)) {
+          leave(own);
+          return;
+        }
         // Only agents whose Claude Code runs: a stopped one still listed is no longer one of the meeting's agents.
         tabs = list.filter((candidate): candidate is AgentInfo => typeof candidate?.id === 'string' && isRunning(candidate));
         const wasWaiting = waiting;
@@ -250,24 +279,12 @@ export function meetingAgentPanel({ controller, createView }: MeetingAgentPanelO
           if (project !== undefined) shell.showProject(project);
         },
         dispose() {
-          disposed = true;
-          stopController();
-          stopAgents();
-          stopTabs();
-          stopOutput?.();
-          view?.dispose();
-          if (project === undefined) return;
-          const stoppedItself = keepIfStopped();
-          controller.setTerminal(agent.id, undefined);
-          controller.setAtHand(agent.id, null);
-          controller.setReport(agent.id, null);
-          agents.forget(agent.id);
-          // The last meeting agent was closed: the meeting ends, its transcript file saved. One that stopped by itself
-          // leaves the meeting running, recording included, so that it can be started again.
-          if (agents.count() === 0 && !stoppedItself && !waitsForRestart()) {
-            const ending = controller.stopCapture().catch(() => undefined);
-            void ending.then(() => session.endSession()).catch(() => undefined);
-          }
+          let listed: AgentInfo | undefined;
+          // The shell tells a new listener the agents as listed now.
+          shell.onAgentTabs((list: readonly AgentInfo[]) => {
+            listed = list.find((candidate) => candidate?.id === agent.id);
+          })();
+          leave(listed);
         },
       };
     },
