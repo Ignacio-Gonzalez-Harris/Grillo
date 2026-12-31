@@ -501,7 +501,9 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
 
   /** The Export menu's opener: the title row's main button, or the small one of "Finish up". */
   function exportMenu(project: Project, version: PrdVersion, small = false): HTMLElement {
-    const opener = menuOpener('Export', { primary: !small, disabled: busy });
+    const unreadable = versionFileUnreadable(version);
+    const opener = menuOpener('Export', { primary: !small, disabled: busy || unreadable });
+    if (unreadable) opener.setAttribute('aria-describedby', REASON_ID);
     if (small) opener.classList.add('sm');
     opener.addEventListener('click', () => {
       const menu = openMenu(opener, {
@@ -523,10 +525,12 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
   }
 
   /** The one line that says why the controls that change the PRD are greyed out. */
-  function reasonLine(project: Project, isLatest: boolean): HTMLElement | null {
+  function reasonLine(project: Project, isLatest: boolean, unreadable: boolean): HTMLElement | null {
     const link = (words: string, onClick: () => void): HTMLButtonElement => plainButton(['text-link'], [words], onClick);
     let line: HTMLElement | null = null;
-    if (project.archived) line = el('p', 'reason', ['Closed project. ', link('Reopen it', () => navigate(PEOPLE_SCREEN, { project: project.id })), ' to make changes.']);
+    // An unreadable version explains both greyed buttons, so its line wins over the other two.
+    if (unreadable) line = el('p', 'reason', ['This version cannot be read, so there is nothing to export or change.']);
+    else if (project.archived) line = el('p', 'reason', ['Closed project. ', link('Reopen it', () => navigate(PEOPLE_SCREEN, { project: project.id })), ' to make changes.']);
     else if (!isLatest) line = el('p', 'reason', [link('Go to the latest version', () => showVersion(null)), ' to suggest a change.']);
     if (line !== null) {
       line.id = REASON_ID;
@@ -542,9 +546,11 @@ export function mountPrdView(container: HTMLElement, params: ScreenParams, deps:
     const isLatest = version.number === project.versions[0].number;
     // A closed project changes nothing: the controls that would start a change keep their place, greyed out.
     const locked = busy || project.archived;
-    const suggestButton = button('Suggest a change', { disabled: locked || !isLatest, onClick: () => openSuggest(project, {}) });
-    if (project.archived || !isLatest) suggestButton.setAttribute('aria-describedby', REASON_ID);
-    const reason = reasonLine(project, isLatest);
+    // A version whose own file cannot be read has no PRD to export or change: both buttons grey out with one reason.
+    const unreadable = versionFileUnreadable(version);
+    const suggestButton = button('Suggest a change', { disabled: locked || !isLatest || unreadable, onClick: () => openSuggest(project, {}) });
+    if (project.archived || !isLatest || unreadable) suggestButton.setAttribute('aria-describedby', REASON_ID);
+    const reason = reasonLine(project, isLatest, unreadable);
     return element('div', ['page-title'], [
       element('h3', [], ['PRD']),
       versionMenu(project, version),
