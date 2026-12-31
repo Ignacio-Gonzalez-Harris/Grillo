@@ -1,0 +1,43 @@
+{
+  "run_id": "Grillo-20261231-041757-5614",
+  "issue": 543,
+  "title": "Meeting page: a restarted meeting agent still goes back to its ticket when a numbered list shows at that moment",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T04:17:57Z",
+  "finished_at": "2026-12-31T04:36:06Z",
+  "outcome": "merged",
+  "pr": 554,
+  "summary": "A restarted meeting agent's go-back to its ticket now waits until a numbered list on its screen is answered, then types jump through the recording path; the host's own Skip and Switch ticket are still refused while a list shows.",
+  "agents": [
+    {
+      "name": "dev-543",
+      "model": "opus",
+      "tokens_total": 302243,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-543-r1",
+      "model": "opus",
+      "tokens_total": 138845,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-543-r2",
+      "model": "opus",
+      "tokens_total": 117638,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round plus one fix-now round (doc comment placement)",
+    "review": "r1 approved with one comment move, r2 approved"
+  },
+  "rounds": {
+    "review": 2,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": []
+}

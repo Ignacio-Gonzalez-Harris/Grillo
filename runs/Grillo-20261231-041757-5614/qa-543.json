@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-041757-5614",
+  "issue": 543,
+  "title": "Meeting page: a restarted meeting agent still goes back to its ticket when a numbered list shows at that moment",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 554,
+  "merged_at": "2026-12-31T04:35:59Z",
+  "merge_commit": "93b074e67dea871acba6937d843e07e14bbfd846",
+  "seam": "src/main/features/session/",
+  "story": "When the meeting agent stopped and the host pressed Restart the agent, the new agent was told the meeting and who is here, then sent back to the stopped agent's ticket. If Claude Code showed a numbered list (a permission prompt) at that moment, the go-back was refused and the ticket was lost. Now the go-back waits until the member answers the list in Agent terminal, then the agent returns to its ticket. The host's own Skip and Switch ticket are still refused while a list shows.",
+  "checks": [
+    {
+      "key": "session/restart-back-to-ticket-after-list",
+      "criterion": "A restarted meeting agent whose terminal shows a numbered list when it is told who is here is sent jump <ticket> once the list closes, and the Meeting page then shows it on that ticket.",
+      "steps": "1. Start Grillo with GRILLO_STORE=memory and a throwaway user-data folder, open a made-up project and start a meeting with one ticket. 2. Let the meeting agent take Sample ticket 1, then end its Claude Code from its terminal (for example type /exit). 3. On the Meeting page press Restart the agent. 4. As soon as the new agent is told who is here, make it show a permission prompt (a numbered list). 5. Open Agent terminal on the Meeting page and press 1.",
+      "expected": "No jump line is typed while the list shows. After pressing 1, the agent receives jump <number of Sample ticket 1>, and the Meeting page shows the answer row on Sample ticket 1 with no 'took X, not Y' line."
+    },
+    {
+      "key": "session/switch-ticket-refused-on-list",
+      "criterion": "The host's own Switch ticket is still refused at once while a numbered list shows.",
+      "steps": "1. In a running meeting, make the meeting agent show a permission prompt. 2. On the Meeting page choose Switch ticket… and pick another ticket.",
+      "expected": "The red line says 'A numbered list is on the agent's screen, so nothing was sent and nothing was lost. …' and nothing is typed into the agent."
+    }
+  ],
+  "no_qa_reason": null
+}
