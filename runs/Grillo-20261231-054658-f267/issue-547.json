@@ -1,0 +1,45 @@
+{
+  "run_id": "Grillo-20261231-054658-f267",
+  "issue": 547,
+  "title": "Tickets: a merge that failed halfway on an earlier visit must be finished before the ticket can be merged anywhere else",
+  "login": "Ignacio-Gonzalez-Harris",
+  "started_at": "2026-12-31T05:46:58Z",
+  "finished_at": "2026-12-31T06:08:29Z",
+  "outcome": "merged",
+  "pr": 558,
+  "summary": "A Tickets merge that failed halfway is remembered across visits: the ticket shows the unfinished note with its Merge the tickets button and its menu greys Merge with another ticket until that merge is finished; Undo takes back every copy.",
+  "agents": [
+    {
+      "name": "dev-547",
+      "model": "opus",
+      "tokens_total": 214356,
+      "tokens_source": "tool"
+    },
+    {
+      "name": "review-547-r1",
+      "model": "opus",
+      "tokens_total": 146042,
+      "tokens_source": "tool"
+    }
+  ],
+  "phases": {
+    "qa_seconds": 0,
+    "build": "one dev round, app trial on the made-up store; local gate had one typecheck error (fixed) and one load time-out",
+    "review": "r1 approved with one deferral"
+  },
+  "rounds": {
+    "review": 1,
+    "ci": 1
+  },
+  "friction": [],
+  "lessons_learned": [],
+  "deferred": [
+    {
+      "severity": "medium",
+      "area": "src/renderer/screens/tickets/tickets-screen.ts",
+      "what": "A restored half-done merge's note shows a live 'Merge the tickets' button even on a ticket a colleague took over on another laptop between visits; pressing it closes the colleague's ticket as a duplicate and moves its open questions, while the ticket's menu says the colleague holds it.",
+      "why": "The in-visit rule has the same gap; closing it needs a product decision on what a non-holder sees.",
+      "owner": "next Tickets story"
+    }
+  ]
+}

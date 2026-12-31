@@ -1,0 +1,26 @@
+{
+  "run_id": "Grillo-20261231-054658-f267",
+  "issue": 547,
+  "title": "Tickets: a merge that failed halfway on an earlier visit must be finished before the ticket can be merged anywhere else",
+  "login": "Ignacio-Gonzalez-Harris",
+  "pr": 558,
+  "merged_at": "2026-12-31T06:08:22Z",
+  "merge_commit": "1c0ca82150ae3be1464c343759be61004a2c2dcd",
+  "seam": "src/renderer/screens/tickets/",
+  "story": "Before this change, a merge that failed halfway was forgotten by the page once you left Tickets. On the next visit, 'Merge with another ticket…' worked again, so a merge into a different ticket could leave the first try's copied question behind with no undo. Now every visit shows that ticket's unfinished merge with its 'Merge the tickets' button. The menu item stays greyed until that merge is finished. The button finishes the merge into the first chosen ticket, and its 'Undo the merge' takes back every copy. Before, on a later visit, the same ticket could be merged again through the menu; now only the note's button can finish it.",
+  "checks": [
+    {
+      "key": "tickets/finish-halfway-merge-later-visit",
+      "criterion": "After leaving Tickets and coming back, a ticket whose merge failed halfway shows the unfinished note with its button, and its menu greys 'Merge with another ticket…' with the reason",
+      "steps": "1. Start Grillo with GRILLO_STORE=memory and a throwaway --user-data-dir. 2. Make a made-up project with ticket A (3 questions, taken by you), ticket B (1 question) and ticket C (1 question). 3. Make the second question copy fail once: in the main process, have the store:addQuestion handler answer its second call with { ok: false, error: { kind: 'backend', message: 'gh issue edit failed: HTTP 403: Resource not accessible by integration' } }. 4. Open A, then ⋯ > 'Merge with another ticket…', pick B, and press 'Merge the tickets'. 5. Go to Map, then back to Tickets, and open A. 6. Open A's ⋯ menu and click 'Merge with another ticket…'.",
+      "expected": "On A's card: '“Merge the tickets” did not finish. Press it again to finish it.' with a 'Merge the tickets' button. In the menu, 'Merge with another ticket…' is greyed, with the line 'The last merge did not finish. Press “Merge the tickets” below to finish it first.'. Clicking it opens no box."
+    },
+    {
+      "key": "tickets/finish-halfway-merge-button",
+      "criterion": "On the later visit, the note's button finishes the merge with no question copied twice, and 'Undo the merge' takes back every copy",
+      "steps": "1. Do the steps of tickets/finish-halfway-merge-later-visit. 2. Press the note's 'Merge the tickets'. 3. Press 'Undo the merge' in the strip above the list.",
+      "expected": "After step 2, A shows 'Merged into Sample ticket B' and the strip reads 'Merged into “Sample ticket B”.'. B holds its own question plus A's three, each once. After step 3, A is open and with you again, and B holds only its own question."
+    }
+  ],
+  "no_qa_reason": null
+}
