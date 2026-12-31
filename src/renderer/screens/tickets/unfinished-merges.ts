@@ -3,7 +3,8 @@
  * `unfinishedMerges`, by project and merged ticket number, with the chosen ticket's number and what the merge knew so
  * far (the chosen ticket's question codes at its first read, the codes it copied). A later merge of the same ticket into
  * the same chosen ticket, on a later visit too, picks it up, so it copies nothing twice and its undo takes back every
- * copy. A finished merge keeps nothing here: "Undo the merge" ends with the visit (PRD section 4.2 item 7, Merge).
+ * copy; every read of the Tickets list shows each kept merge of an open ticket as unfinished, so it is finished before
+ * that ticket is merged anywhere else (issue #547). A finished merge keeps nothing here: "Undo the merge" ends with the visit (PRD section 4.2 item 7, Merge).
  *
  * Every write reads the key afresh and changes only its own entry, one write after the other, so two merges kept at the
  * same moment never undo each other.
@@ -54,7 +55,25 @@ async function readAll(grillo: GrilloApi): Promise<ByProject> {
 export async function readUnfinishedMerge(grillo: GrilloApi, ticket: TicketId, into: TicketId): Promise<Merge | null> {
   const kept = (await readAll(grillo))[ticket.project]?.[String(ticket.number)];
   if (kept === undefined || kept.into !== into.number) return null;
-  return { ticket, into, before: kept.before === null ? null : new Set(kept.before), copied: new Set(kept.copied) };
+  return { ...toMerge(ticket, kept), into };
+}
+
+/** A ticket key as Grillo writes it: an issue number, with no sign, fraction or leading zero. */
+const TICKET_KEY = /^[1-9][0-9]*$/;
+
+/**
+ * Every unfinished merge kept on this laptop for one project, so a later visit shows each as unfinished (issue #547):
+ * a key that is no issue number is left out, like any entry of another shape.
+ */
+export async function readUnfinishedMerges(grillo: GrilloApi, project: string): Promise<Merge[]> {
+  const tickets = (await readAll(grillo))[project] ?? record<ByTicket>();
+  return Object.entries(tickets)
+    .filter(([ticket]) => TICKET_KEY.test(ticket) && Number.isSafeInteger(Number(ticket)))
+    .map(([ticket, kept]) => toMerge({ project, number: Number(ticket) }, kept));
+}
+
+function toMerge(ticket: TicketId, kept: Kept): Merge {
+  return { ticket, into: { project: ticket.project, number: kept.into }, before: kept.before === null ? null : new Set(kept.before), copied: new Set(kept.copied) };
 }
 
 let writes: Promise<unknown> = Promise.resolve();
