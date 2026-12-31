@@ -1986,7 +1986,7 @@ describe('the tickets screen: a way back for every ticket action', () => {
           slow.mockRestore();
           // What this laptop kept when the read began, given only once the merge is done.
           const stale = invoke('settings:get', { key: 'unfinishedMerges', defaultValue: null });
-          return new Promise((resolve) => (land = () => resolve(stale)));
+          return new Promise<unknown>((resolve) => (land = () => resolve(stale)));
         }) as GrilloApi['invoke']);
         // Any agent that goes quiet has the page read the list again.
         await grillo.invoke('agents:start', { kind: 'grilling', folder: FOLDER, firstMessage: 'Sample message.', title: 'Sample tab' });
