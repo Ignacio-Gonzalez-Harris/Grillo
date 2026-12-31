@@ -30,6 +30,8 @@ permissions, the do-not-build list, the demo as the acceptance bar, the build de
 - **External systems are mocked in-process.** Each sits behind one swappable interface.
 - **Take every reversible decision yourself** — simplest option that meets the acceptance criteria, recorded in the pull
   request. Only a genuinely irreversible one becomes `needs-human`. A run that waits costs money doing nothing.
+- **GitHub names.** Shape-check every name or value from GitHub with `src/main/store/github/repo/names.ts` before lower-casing, comparing, or putting it in an address or path; widen a name rule only there.
+- **Words on a shell line.** Grillo's skill text passes each spoken or typed word as its own single-quoted bash argument (never a here-document, never PowerShell), with a test that replays the attack.
 
 ## 3 · Git
 
@@ -52,6 +54,12 @@ permissions, the do-not-build list, the demo as the acceptance bar, the build de
 - **A story that changes a screen starts the app once** (`npm run dev`, on its `GRILLO_DEV_PORT`) and tries every
   control it changed before the first review: the test browser ignores some style rules, so a hidden or misplaced
   control can pass the suite. Record what was tried in the evidence table.
+- **App trials touch nothing real.** Run them on `GRILLO_STORE=memory` with `npm run dev -- --user-data-dir=<throwaway folder>` (APPDATA alone does not move Electron's data); never open a real project or start a real Claude Code — learn its event shapes from its installed type notes, and record what could not be reached.
+- **Drive the app as a person does.** Resize the real window down to the minimum width (never an emulated page size), use real pointer, touch and key events (never `element.click()`), and feed speech with `--use-fake-device-for-media-stream --use-file-for-fake-audio-capture=<made-up WAV>`.
+- **A moved or rewritten test keeps every assertion.** Map old to new assertion by assertion — inputs, setup, exact check — and keep the tests of any helper the new code still reaches.
+- **Stored formats stay readable by released Grillo.** A new stored fact is never a header line (`docs/store-layout.md`); a store-format story starts with a test that feeds the new format to the released reader.
+- **Async screen state has one owner.** Before building, name the controller that owns each running thing (a meeting, an agent's role, a start under way) and list every way out and every change between a check and its write (another control, another laptop, a slow or failed answer); test each.
+- **Claude Code's terminal.** Code that reads or types into it is decided against captured real screens, trusts what Grillo typed over screen guesses, sends every key through one recording function, and checks for a numbered menu before typing and just before Enter.
 - Branch protection is unavailable on this plan, so nothing enforces these but you. That is the deal.
 
 ## 5 · Build and test commands
@@ -85,6 +93,9 @@ line names the worktree. One test file is exempt.
 store code with the made-up GitHub the store's own tests use (`src/main/store/github/repo/fake-github.ts`), or with
 real `git` against a local bare repository behind a fake `gh`.
 
+- **Local time-outs under load.** On a busy PC the real-git tests in `src/main/store/github/repo/folder.test.ts` overrun their 5-second limit: that is load, not a bug — no ticket, no code change. Run at most three dev agents at once, re-run the gate when the PC is quiet; on a pull request CI is the result of record.
+- **Node and Electron per worktree.** Use the Node `.nvmrc` pins (`node -v` must match before the first gate; on this PC that is the fnm install, not the `node` on PATH), and run `node node_modules/electron/install.js` after `npm ci` when Electron was not downloaded.
+- **The fakes never fail like the real thing.** Prove a time limit with a measured real-app run, gh error handling with the exact lines real gh prints (`gh repo create` and `gh api` differ), a git race with real git, and a device or speech fake one slow call at a time; issue and comment tests use `src/main/store/github/issues/fake-issues.ts`.
 - **Stack and layout.** Language: TypeScript on Electron; renderer, preload and main process bundled by
   electron-vite (one config and one `dev` command for all three, where plain Vite needs a separate Electron launcher).
   Runtime: the current Node LTS when the scaffold lands, exact version pinned in `.nvmrc` and mirrored in `engines`
